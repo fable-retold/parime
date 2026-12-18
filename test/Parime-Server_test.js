@@ -120,8 +120,7 @@ suite
 						'Bibliograph-Storage-FS-Path': BIBLIOGRAPH_STORAGE_ROOT,
 						RestifyConfiguration:
 						{
-							strictNext: true,
-							handleUpgrades: true
+							strictNext: true
 						}
 					});
 

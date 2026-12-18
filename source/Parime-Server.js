@@ -35,17 +35,27 @@ class ParimeWebServer extends libFableServiceBase
 		super(pFable, tmpOptions, pServiceHash);
 
 		// Create the Restify ServiceServer service (this causes Orator to serve via the http protocol instead of ipc)
+		//
+		// Parime owns the upgrades on a server it creates. Restify's upgrade routing stays off
+		// (handleUpgrades is false whatever RestifyConfiguration says) and initialize() serves the
+		// WebSocket path from the http server's 'upgrade' event, answering every other upgrade with
+		// a 400. Through restify, an upgrade to a route that never answers one (the static
+		// management app) was left open with no time limit, and a client reset on it stopped the
+		// process. A host that brings its own OratorServiceServer keeps its own upgrade handling.
+		this.ServesUpgrades = false;
 		if (!('OratorServiceServer' in this.fable))
 		{
 			let tmpRestifyConfig = (typeof(this.options.RestifyConfiguration) === 'object')
-				? this.options.RestifyConfiguration
-				: { strictNext: true, handleUpgrades: true };
+				? Object.assign({}, this.options.RestifyConfiguration)
+				: { strictNext: true };
+			tmpRestifyConfig.handleUpgrades = false;
 
 			this.fable.addServiceType('OratorServiceServer', libOratorServiceServerRestify);
 			this.fable.instantiateServiceProvider('OratorServiceServer',
 				{
 					RestifyConfiguration: tmpRestifyConfig
 				});
+			this.ServesUpgrades = true;
 		}
 
 		// Load and add Orator
@@ -130,6 +140,17 @@ class ParimeWebServer extends libFableServiceBase
 			(fStageComplete) =>
 			{
 				libOratorEndpoint.addEndpoint('WebSocket', libEndpointWebSocket, fStageComplete, _Orator);
+			});
+
+		// Serve WebSocket upgrades from the http server (see the constructor)
+		tmpAnticipate.anticipate(
+			(fStageComplete) =>
+			{
+				if (this.ServesUpgrades)
+				{
+					this.fable.ParimeWebSocketHandler.serveUpgrades(this.fable.OratorServiceServer.server.server, libEndpointWebSocket.WEBSOCKET_PATH);
+				}
+				return fStageComplete();
 			});
 
 		// Register ServerInfo endpoint

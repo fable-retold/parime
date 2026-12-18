@@ -1,6 +1,6 @@
 # WebSocket Protocol
 
-Parime provides a WebSocket interface for real-time access to all three lake types. The WebSocket connection uses Restify's built-in upgrade mechanism with the standard WebSocket handshake protocol.
+Parime provides a WebSocket interface for real-time access to all three lake types. Parime answers WebSocket upgrades itself, from the Node http server's `upgrade` event, with the standard WebSocket handshake.
 
 ## Connecting
 
@@ -153,10 +153,14 @@ Response:
 { "success": true, "action": "list", "type": "record", "keys": ["customer-001", "customer-002"] }
 ```
 
+## Upgrades on Other Paths
+
+Only `/1.0/WebSocket/Lake` takes an upgrade. An upgrade request on any other path gets `400 Bad Request` with `Connection: close`, and the socket is closed. Node stops timing a socket once it hands it to the `upgrade` event, so an upgrade left unanswered would stay open for good.
+
 ## Connection Management
 
-The WebSocket handler supports ping/pong frames for keepalive and properly handles close frames. The server sends a close frame in response to a client close frame before destroying the socket.
+The WebSocket handler supports ping/pong frames for keepalive and properly handles close frames. The server sends a close frame in response to a client close frame before destroying the socket. If the client closes its side of the TCP connection without a close frame, the server closes its side too.
 
 ## Frame Protocol
 
-Parime implements the WebSocket frame protocol directly using Restify's `claimUpgrade()` mechanism rather than an external WebSocket library. Server frames are sent unmasked per the WebSocket specification (only client-to-server frames are masked).
+Parime implements the WebSocket frame protocol directly on the raw socket Node hands to the `upgrade` event, rather than through an external WebSocket library. Server frames are sent unmasked per the WebSocket specification (only client-to-server frames are masked).

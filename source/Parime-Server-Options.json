@@ -18,6 +18,6 @@
 	"RestifyConfiguration":
 	{
 		"strictNext": true,
-		"handleUpgrades": true
+		"handleUpgrades": false
 	}
 }

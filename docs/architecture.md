@@ -60,7 +60,7 @@ Provides additional record operations that bridge the gap between the published 
 
 ### ParimeWebSocketHandler
 
-Handles WebSocket connections from raw TCP sockets after the Restify upgrade handshake. Performs the WebSocket protocol handshake (SHA-1 hash with the magic GUID), parses incoming frames, dispatches JSON messages to the appropriate lake operations, and sends response frames back to the client.
+Listens on the Node http server's `upgrade` event: accepts upgrades on `/1.0/WebSocket/Lake` and answers any other upgrade with a 400 and closes it. Performs the WebSocket protocol handshake (SHA-1 hash with the magic GUID), parses incoming frames, dispatches JSON messages to the appropriate lake operations, and sends response frames back to the client.
 
 ## Request Flow
 
@@ -74,9 +74,9 @@ HTTP Request
             -> Response
 
 WebSocket Upgrade Request
-  -> Restify (route match, claimUpgrade)
-    -> Endpoint-WebSocket (handshake)
-      -> ParimeWebSocketHandler (frame parsing, message dispatch)
+  -> Node http server 'upgrade' event
+    -> ParimeWebSocketHandler.serveUpgrades (path check; any other path gets a 400 and is closed)
+      -> ParimeWebSocketHandler (handshake, frame parsing, message dispatch)
         -> Storage (Bibliograph or ParimeBinaryStorage)
           -> WebSocket Response Frame
 ```

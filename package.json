@@ -1,6 +1,6 @@
 {
     "name": "parime",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "description": "Simple generic data lake behaviors.",
     "main": "source/Parime-Server.js",
     "exports": {

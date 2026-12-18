@@ -10,7 +10,7 @@ Parime is configured through the Fable settings object, which can be passed when
 | `ProductVersion` | string | `"1.0.0"` | Application version string |
 | `APIServerPort` | number | `9999` | Port for the HTTP server to listen on |
 | `ParimeBinaryStorageRoot` | string | `"./parime-binary-storage/"` | Root directory for binary file storage |
-| `RestifyConfiguration` | object | `{ strictNext: true, handleUpgrades: true }` | Configuration passed to the Restify server |
+| `RestifyConfiguration` | object | `{ strictNext: true, handleUpgrades: false }` | Configuration passed to the Restify server |
 
 ## Example Configuration
 
@@ -21,8 +21,7 @@ Parime is configured through the Fable settings object, which can be passed when
   "APIServerPort": 8080,
   "ParimeBinaryStorageRoot": "/var/data/parime/",
   "RestifyConfiguration": {
-    "strictNext": true,
-    "handleUpgrades": true
+    "strictNext": true
   }
 }
 ```
@@ -35,12 +34,14 @@ Files are organized under this root as `{root}/{category}/{hash-path-segments}`.
 
 ## Restify Configuration
 
-The `RestifyConfiguration` object is passed directly to the Restify server constructor. The `handleUpgrades: true` setting is required for WebSocket support -- it tells Restify to allow HTTP upgrade requests rather than rejecting them.
+The `RestifyConfiguration` object is passed to the Restify server constructor when Parime creates the server. Parime sets `handleUpgrades` to `false` whatever this object says: it answers HTTP upgrade requests itself, from the Node http server's `upgrade` event, rather than routing them through Restify (see [WebSocket Protocol](websocket.md)).
+
+If the Fable instance already has an `OratorServiceServer` when Parime starts, Parime uses that server as it is and leaves its upgrade handling to the host. The Lake WebSocket route then only takes an upgrade if the host's server routes upgrades through Restify (`handleUpgrades: true`).
 
 | RestifyConfiguration Key | Default | Description |
 |--------------------------|---------|-------------|
 | `strictNext` | `true` | Enforce calling `next()` in route handlers |
-| `handleUpgrades` | `true` | Allow HTTP upgrade requests for WebSocket support |
+| `handleUpgrades` | `false` | Always `false` on a server Parime creates; Parime answers upgrades itself |
 
 ## Default Options File
 
@@ -54,7 +55,7 @@ Parime ships with a default options file at `source/Parime-Server-Options.json`:
   "ParimeBinaryStorageRoot": "./parime-binary-storage/",
   "RestifyConfiguration": {
     "strictNext": true,
-    "handleUpgrades": true
+    "handleUpgrades": false
   }
 }
 ```

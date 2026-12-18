@@ -1,6 +1,8 @@
 const libOratorEndpoint = require('../orator-extensions/Orator-Endpoint.js');
 const libParimeWebSocketHandler = require('../services/Parime-WebSocketHandler.js');
 
+const WEBSOCKET_PATH = '/1.0/WebSocket/Lake';
+
 const _DefaultOptions = (
 	{
 		"EndpointIdentifier": 'WebSocket',
@@ -9,7 +11,7 @@ const _DefaultOptions = (
 			"GET":
 				[
 					{
-						"Path": "/1.0/WebSocket/Lake",
+						"Path": WEBSOCKET_PATH,
 						"Function": "handleUpgrade"
 					}
 				]
@@ -37,7 +39,11 @@ class EndpointWebSocket extends libOratorEndpoint
 
 	/**
 	 * GET /1.0/WebSocket/Lake
-	 * Handle WebSocket upgrade requests.
+	 *
+	 * When Parime creates its own service server it serves upgrades from the http server's
+	 * 'upgrade' event (ParimeWebSocketHandler.serveUpgrades), so this route only answers plain
+	 * GETs with a 400. An upgrade reaches it only on a host's service server that routes
+	 * upgrades through restify (handleUpgrades: true).
 	 */
 	handleUpgrade(pRequest, pResponse, fNext)
 	{
@@ -60,16 +66,7 @@ class EndpointWebSocket extends libOratorEndpoint
 		try
 		{
 			let tmpUpgrade = pResponse.claimUpgrade();
-			let tmpSocket = tmpUpgrade.socket;
-			let tmpHead = tmpUpgrade.head;
-
-			if (!tmpWSHandler.performHandshake(pRequest, tmpSocket, tmpHead))
-			{
-				return; // Socket was destroyed in performHandshake
-			}
-
-			this.fable.log.info('WebSocket connection established.');
-			tmpWSHandler.handleConnection(tmpSocket);
+			tmpWSHandler.acceptUpgrade(pRequest, tmpUpgrade.socket, tmpUpgrade.head);
 		}
 		catch (pError)
 		{
@@ -82,3 +79,4 @@ class EndpointWebSocket extends libOratorEndpoint
 
 module.exports = EndpointWebSocket;
 module.exports.default_options = _DefaultOptions;
+module.exports.WEBSOCKET_PATH = WEBSOCKET_PATH;

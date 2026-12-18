@@ -3,6 +3,15 @@ const libCrypto = require('crypto');
 
 const WEBSOCKET_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-5AB53FF86510';
 
+// The answer to an upgrade on any path Parime does not serve.
+const UPGRADE_REFUSAL = [
+	'HTTP/1.1 400 Bad Request',
+	'Connection: close',
+	'Content-Length: 0',
+	'',
+	''
+].join('\r\n');
+
 const _DefaultOptions = (
 	{
 	});
@@ -15,6 +24,62 @@ class ParimeWebSocketHandler extends libFableServiceBase
 		super(pFable, tmpOptions, pServiceHash);
 
 		this.serviceType = 'ParimeWebSocketHandler';
+	}
+
+	/**
+	 * Serve WebSocket upgrades from a Node http server's 'upgrade' event.
+	 *
+	 * Node hands an upgrade socket to the 'upgrade' listeners with no timeout and no error
+	 * handler, so this listener answers every upgrade: one on pPath is accepted, and any other
+	 * gets a 400 and is closed. A socket left unanswered stays open for good, and a client reset
+	 * on it is an uncaught ECONNRESET that stops the process.
+	 *
+	 * @param {object} pHttpServer - The Node http server (a restify server's .server).
+	 * @param {string} pPath - The one path that takes WebSocket upgrades.
+	 */
+	serveUpgrades(pHttpServer, pPath)
+	{
+		pHttpServer.on('upgrade',
+			(pRequest, pSocket, pHead) =>
+			{
+				let tmpPath = (pRequest.url || '').split('?')[0];
+				if (tmpPath !== pPath)
+				{
+					return this.refuseUpgrade(pSocket);
+				}
+				return this.acceptUpgrade(pRequest, pSocket, pHead);
+			});
+	}
+
+	/**
+	 * Answer an upgrade Parime does not serve with a 400, then close the socket.
+	 *
+	 * @param {object} pSocket - The raw TCP socket.
+	 */
+	refuseUpgrade(pSocket)
+	{
+		pSocket.on('error', () => { /* the client went away; Node has already destroyed the socket */ });
+		pSocket.end(UPGRADE_REFUSAL, () => { pSocket.destroy(); });
+	}
+
+	/**
+	 * Take over an upgrade socket on the WebSocket path: handshake, then frame handling.
+	 *
+	 * @param {object} pRequest - The HTTP request object.
+	 * @param {object} pSocket - The raw TCP socket.
+	 * @param {Buffer} pHead - Initial data after the upgrade header.
+	 * @returns {boolean} True if the connection was established.
+	 */
+	acceptUpgrade(pRequest, pSocket, pHead)
+	{
+		if (!this.performHandshake(pRequest, pSocket, pHead))
+		{
+			// performHandshake destroyed the socket
+			return false;
+		}
+		this.fable.log.info('WebSocket connection established.');
+		this.handleConnection(pSocket);
+		return true;
 	}
 
 	/**
@@ -252,6 +317,14 @@ class ParimeWebSocketHandler extends libFableServiceBase
 
 					tmpFrame = this.parseFrame(tmpBuffer);
 				}
+			});
+
+		// The http server allows half-open sockets and stops managing this one at the upgrade, so
+		// when the client closes its side without a close frame, close ours or it stays open for good.
+		pSocket.on('end',
+			() =>
+			{
+				pSocket.end();
 			});
 
 		pSocket.on('error',

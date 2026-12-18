@@ -79,7 +79,7 @@ npm install parime
 | `ProductVersion` | string | `"1.0.0"` | Application version string |
 | `APIServerPort` | number | `9999` | Port for the HTTP server |
 | `ParimeBinaryStorageRoot` | string | `"./parime-binary-storage/"` | Root directory for binary file storage |
-| `RestifyConfiguration` | object | `{ strictNext: true, handleUpgrades: true }` | Restify server configuration |
+| `RestifyConfiguration` | object | `{ strictNext: true, handleUpgrades: false }` | Restify server configuration (Parime answers upgrades itself) |
 
 ## REST API
 
