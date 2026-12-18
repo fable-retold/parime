@@ -795,6 +795,10 @@ suite
 			'WebSocket',
 			function ()
 			{
+				// RFC 6455 section 1.3, written out here rather than read from the handler, so a wrong
+				// value in the handler fails these tests instead of agreeing with them.
+				const RFC6455_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+
 				/**
 				 * Perform a WebSocket handshake and return the connected socket.
 				 */
@@ -802,7 +806,7 @@ suite
 				{
 					let tmpKey = libCrypto.randomBytes(16).toString('base64');
 					let tmpExpectedAccept = libCrypto.createHash('sha1')
-						.update(tmpKey + '258EAFA5-E914-47DA-95CA-5AB53FF86510')
+						.update(tmpKey + RFC6455_GUID)
 						.digest('base64');
 
 					let tmpReqString = [
@@ -996,6 +1000,136 @@ suite
 					pSocket.on('data', onData);
 					pSocket.write(tmpFrame);
 				}
+
+				/**
+				 * Send pPayload (the handshake, optionally followed by frame bytes) in one write on a
+				 * raw socket and collect what the server sends back until pUntil(buffer) is true, or
+				 * 5 s pass. Calls back with the bytes received.
+				 */
+				function rawExchange(pPayload, pUntil, fCallback)
+				{
+					let tmpBuffer = Buffer.alloc(0);
+					let tmpFinished = false;
+					let tmpTimeout = null;
+					let tmpSocket = libNet.createConnection(SERVER_PORT, '127.0.0.1', () => { tmpSocket.write(pPayload); });
+
+					let fFinish = (pError) =>
+					{
+						if (tmpFinished)
+						{
+							return;
+						}
+						tmpFinished = true;
+						clearTimeout(tmpTimeout);
+						tmpSocket.destroy();
+						return fCallback(pError, tmpBuffer);
+					};
+
+					tmpTimeout = setTimeout(() => fFinish(new Error('timed out; received ' + JSON.stringify(tmpBuffer.toString('latin1')))), 5000);
+					tmpSocket.on('data',
+						(pData) =>
+						{
+							tmpBuffer = Buffer.concat([tmpBuffer, pData]);
+							if (pUntil(tmpBuffer))
+							{
+								fFinish(null);
+							}
+						});
+					tmpSocket.on('close', () => fFinish(new Error('server closed the socket; received ' + JSON.stringify(tmpBuffer.toString('latin1')))));
+					tmpSocket.on('error', () => { /* reported through close */ });
+				}
+
+				function handshakeRequest(pKey)
+				{
+					return [
+						'GET /1.0/WebSocket/Lake HTTP/1.1',
+						`Host: 127.0.0.1:${SERVER_PORT}`,
+						'Upgrade: websocket',
+						'Connection: Upgrade',
+						`Sec-WebSocket-Key: ${pKey}`,
+						'Sec-WebSocket-Version: 13',
+						'',
+						''
+					].join('\r\n');
+				}
+
+				/**
+				 * Read one unmasked server text frame starting at pOffset, or null if it is not all there.
+				 */
+				function readServerFrame(pBuffer, pOffset)
+				{
+					if (pBuffer.length < pOffset + 2)
+					{
+						return null;
+					}
+					let tmpLength = pBuffer[pOffset + 1] & 0x7F;
+					let tmpStart = pOffset + 2;
+					if (tmpLength === 126)
+					{
+						if (pBuffer.length < pOffset + 4)
+						{
+							return null;
+						}
+						tmpLength = pBuffer.readUInt16BE(pOffset + 2);
+						tmpStart = pOffset + 4;
+					}
+					if (pBuffer.length < tmpStart + tmpLength)
+					{
+						return null;
+					}
+					return pBuffer.slice(tmpStart, tmpStart + tmpLength).toString('utf8');
+				}
+
+				test
+				(
+					'should answer the RFC 6455 section 1.3 sample handshake',
+					function (fDone)
+					{
+						this.timeout(10000);
+						rawExchange(handshakeRequest('dGhlIHNhbXBsZSBub25jZQ=='),
+							(pBuffer) => pBuffer.indexOf('\r\n\r\n') >= 0,
+							(pError, pBuffer) =>
+							{
+								libAssert.ifError(pError);
+								let tmpHead = pBuffer.toString('latin1').split('\r\n\r\n')[0].split('\r\n');
+								libAssert.strictEqual(tmpHead[0], 'HTTP/1.1 101 Switching Protocols');
+								libAssert.ok(tmpHead.indexOf('Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=') > 0,
+									'expected the RFC 6455 sample accept value, got: ' + JSON.stringify(tmpHead));
+								return fDone();
+							});
+					}
+				);
+
+				test
+				(
+					'should read a frame sent in the same packet as the handshake',
+					function (fDone)
+					{
+						this.timeout(10000);
+						let tmpPayload = Buffer.concat(
+							[
+								Buffer.from(handshakeRequest(libCrypto.randomBytes(16).toString('base64')), 'latin1'),
+								buildClientFrame(JSON.stringify({ action: 'exists', type: 'record', category: 'WSTest', hash: 'same-packet' }))
+							]);
+						let fFrame = (pBuffer) =>
+						{
+							let tmpHeadEnd = pBuffer.indexOf('\r\n\r\n');
+							return (tmpHeadEnd < 0) ? null : readServerFrame(pBuffer, tmpHeadEnd + 4);
+						};
+						rawExchange(tmpPayload,
+							(pBuffer) => fFrame(pBuffer) !== null,
+							(pError, pBuffer) =>
+							{
+								libAssert.ifError(pError);
+								libAssert.strictEqual(pBuffer.toString('latin1').split('\r\n')[0], 'HTTP/1.1 101 Switching Protocols');
+								let tmpResponse = JSON.parse(fFrame(pBuffer));
+								libAssert.strictEqual(tmpResponse.action, 'exists');
+								libAssert.strictEqual(tmpResponse.hash, 'same-packet');
+								libAssert.strictEqual(tmpResponse.exists, false);
+								return fDone();
+							});
+					}
+				);
 
 				test
 				(

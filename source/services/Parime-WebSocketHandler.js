@@ -1,7 +1,8 @@
 const libFableServiceBase = require('fable-serviceproviderbase');
 const libCrypto = require('crypto');
 
-const WEBSOCKET_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-5AB53FF86510';
+// RFC 6455 section 1.3. Any other value makes standard clients reject the handshake.
+const WEBSOCKET_MAGIC_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 // The answer to an upgrade on any path Parime does not serve.
 const UPGRADE_REFUSAL = [
@@ -76,6 +77,12 @@ class ParimeWebSocketHandler extends libFableServiceBase
 		{
 			// performHandshake destroyed the socket
 			return false;
+		}
+		// Bytes that came in behind the handshake request (a client may send its first frame in the
+		// same packet) were already read off the socket. Put them back so the frame parser sees them.
+		if (pHead && (pHead.length > 0))
+		{
+			pSocket.unshift(pHead);
 		}
 		this.fable.log.info('WebSocket connection established.');
 		this.handleConnection(pSocket);
